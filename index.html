@@ -13,7 +13,18 @@
   <meta name="theme-color"                             content="#0f1117" />
   <meta name="description"                             content="Live sports scores & schedules for all your services" />
 
-  <!-- icon + manifest injected by JS after canvas renders -->
+  <!-- Apple touch icon — resolved to full absolute URL immediately so iOS always gets a real URL, never a data URI -->
+  <link rel="apple-touch-icon" id="touch-icon" href="icon.png" />
+  <script>
+    (function(){
+      // Split path into segments and strip the last one (filename or trailing '')
+      // This correctly handles both /sports-today/ and /sports-today/index.html
+      var parts = location.pathname.split('/');
+      parts.pop();
+      var base = location.origin + parts.join('/') + '/';
+      document.getElementById('touch-icon').href = base + 'icon.png';
+    })();
+  </script>
 
   <style>
     :root {
@@ -685,62 +696,95 @@ function loadSettings() {
 // ══════════════════════════════════════════════════════════
 //  PWA — ICON + MANIFEST
 // ══════════════════════════════════════════════════════════
-function buildAppIcon(size) {
+
+// Fallback: generate icon via canvas if icon.png fails to load
+function buildCanvasIcon() {
   const c = document.createElement('canvas');
-  c.width = c.height = size;
+  c.width = c.height = 512;
   const ctx = c.getContext('2d');
-  // Background gradient
-  const bg = ctx.createLinearGradient(0,0,size,size);
-  bg.addColorStop(0,'#1e2233'); bg.addColorStop(1,'#0c0e16');
-  ctx.fillStyle = bg; ctx.fillRect(0,0,size,size);
-  // Accent glow
-  const glow = ctx.createRadialGradient(size*.5,size*.48,0,size*.5,size*.48,size*.42);
-  glow.addColorStop(0,'rgba(92,107,192,0.22)'); glow.addColorStop(1,'rgba(92,107,192,0)');
-  ctx.fillStyle = glow; ctx.fillRect(0,0,size,size);
-  // Subtle grid
-  ctx.strokeStyle='rgba(92,107,192,0.07)'; ctx.lineWidth=1;
-  const step=size/16;
-  for(let i=0;i<=size;i+=step){
-    ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,size);ctx.stroke();
-    ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(size,i);ctx.stroke();
+  const s = 512;
+  // Background
+  const bg = ctx.createLinearGradient(0,0,s,s);
+  bg.addColorStop(0,'#13162a'); bg.addColorStop(1,'#0a0c14');
+  ctx.fillStyle = bg; ctx.fillRect(0,0,s,s);
+  // TV body
+  ctx.fillStyle = '#2c3048';
+  ctx.beginPath();
+  ctx.roundRect(64,112,384,300,36);
+  ctx.fill();
+  // Screen
+  ctx.fillStyle = '#0e1228';
+  ctx.beginPath();
+  ctx.roundRect(96,136,320,210,20);
+  ctx.fill();
+  // Screen glow
+  const sg = ctx.createRadialGradient(256,241,0,256,241,130);
+  sg.addColorStop(0,'rgba(60,100,220,0.3)'); sg.addColorStop(1,'rgba(60,100,220,0)');
+  ctx.fillStyle = sg;
+  ctx.beginPath(); ctx.roundRect(96,136,320,210,20); ctx.fill();
+  // Antennae
+  ctx.strokeStyle='#2e3350'; ctx.lineWidth=12; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(210,112); ctx.lineTo(145,26); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(302,112); ctx.lineTo(367,26); ctx.stroke();
+  // Football
+  ctx.fillStyle = '#5c3010';
+  ctx.beginPath(); ctx.ellipse(256,242,78,50,0,0,Math.PI*2); ctx.fill();
+  const fbg = ctx.createRadialGradient(230,220,4,256,242,78);
+  fbg.addColorStop(0,'#e0a050'); fbg.addColorStop(0.5,'#a86828'); fbg.addColorStop(1,'#5c3010');
+  ctx.fillStyle = fbg;
+  ctx.beginPath(); ctx.ellipse(256,242,74,46,0,0,Math.PI*2); ctx.fill();
+  // Laces
+  ctx.strokeStyle='#fff'; ctx.lineWidth=4; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(256,204); ctx.lineTo(256,280); ctx.stroke();
+  for (const yo of [-22,-8,8,22]) {
+    ctx.beginPath(); ctx.moveTo(232,242+yo); ctx.lineTo(280,242+yo); ctx.stroke();
   }
-  // Stadium emoji
-  ctx.font=`${Math.round(size*.55)}px serif`;
-  ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillText('🏟', size*.5, size*.52);
   return c.toDataURL('image/png');
 }
 
 function setupPWA() {
-  const icon512 = buildAppIcon(512);
-  const icon192 = buildAppIcon(192);
-  const icon180 = buildAppIcon(180);
+  // Compute base URL robustly — works with or without trailing slash, with or without filename
+  const parts = location.pathname.split('/');
+  parts.pop(); // remove filename ('index.html') or trailing empty segment
+  const base    = location.origin + parts.join('/') + '/';
+  const iconUrl = base + 'icon.png';
 
-  // Apple touch icon
-  const iconLink = document.createElement('link');
-  iconLink.rel = 'apple-touch-icon'; iconLink.href = icon180;
-  document.head.appendChild(iconLink);
+  // Always keep apple-touch-icon pointing to the real file URL.
+  // iOS does NOT support data URI apple-touch-icons — only real URLs work.
+  const touchIcon = document.getElementById('touch-icon');
+  if (touchIcon) touchIcon.href = iconUrl;
 
-  // Web app manifest
-  const manifest = {
-    name: 'Sports Today',
-    short_name: 'Sports',
-    description: 'Live sports scores & schedules',
-    start_url: '/',
-    scope: '/',
-    display: 'standalone',
-    orientation: 'any',
-    background_color: '#0f1117',
-    theme_color: '#0f1117',
-    icons: [
-      {src:icon192, sizes:'192x192', type:'image/png', purpose:'any maskable'},
-      {src:icon512, sizes:'512x512', type:'image/png', purpose:'any maskable'},
-    ]
+  function applyManifest(iconSrc) {
+    const manifest = {
+      name: 'Sports Today', short_name: 'Sports',
+      description: 'Live sports scores & schedules',
+      start_url: base,
+      scope: base,
+      display: 'standalone', orientation: 'any',
+      background_color: '#0f1117', theme_color: '#0f1117',
+      icons: [
+        { src: iconSrc, sizes: '192x192',  type: 'image/png', purpose: 'any maskable' },
+        { src: iconSrc, sizes: '512x512',  type: 'image/png', purpose: 'any maskable' },
+        { src: iconSrc, sizes: '1024x1024',type: 'image/png', purpose: 'any maskable' },
+      ]
+    };
+    const blob  = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+    const mlink = document.createElement('link');
+    mlink.rel   = 'manifest';
+    mlink.href  = URL.createObjectURL(blob);
+    document.head.appendChild(mlink);
+  }
+
+  // Test whether icon.png actually loads at the resolved URL
+  // — canvas fallback is ONLY used for the manifest (Android/Chrome), never for apple-touch-icon
+  const test   = new Image();
+  test.onload  = () => applyManifest(iconUrl);
+  test.onerror = () => {
+    console.warn('[PWA] icon.png not found at', iconUrl, '— using canvas fallback for manifest only');
+    applyManifest(buildCanvasIcon()); // manifest only; apple-touch-icon already set above
   };
-  const blob = new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'});
-  const mlink = document.createElement('link');
-  mlink.rel = 'manifest'; mlink.href = URL.createObjectURL(blob);
-  document.head.appendChild(mlink);
+  // Add a cache-buster so a previously cached 404 doesn't cause a false failure
+  test.src = iconUrl + '?v=' + Date.now();
 }
 
 // ══════════════════════════════════════════════════════════
@@ -748,7 +792,9 @@ function setupPWA() {
 // ══════════════════════════════════════════════════════════
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('/sw.js')
+  // Use relative path so it works whether hosted at root or in a subdirectory
+  const swPath = location.pathname.replace(/\/[^/]*$/, '/') + 'sw.js';
+  navigator.serviceWorker.register(swPath)
     .then(() => console.log('[SW] Registered'))
     .catch(e => console.warn('[SW] Registration failed:', e));
 }

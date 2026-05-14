@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Sports Today</title>
+
+  <!-- ─── PWA / iOS ─────────────────────────────────────── -->
+  <meta name="apple-mobile-web-app-capable"            content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style"   content="black-translucent" />
+  <meta name="apple-mobile-web-app-title"              content="Sports Today" />
+  <meta name="mobile-web-app-capable"                  content="yes" />
+  <meta name="theme-color"                             content="#0f1117" />
+  <meta name="description"                             content="Live sports scores & schedules for all your services" />
+
+  <!-- icon + manifest injected by JS after canvas renders -->
+
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #222639;
+      --border: #2e3250;
+      --text: #e8eaf6;
+      --muted: #8b90b8;
+      --accent: #5c6bc0;
+      --live: #ef5350;
+      --live-glow: rgba(239,83,80,0.25);
+      --final: #66bb6a;
+      --upcoming: #42a5f5;
+      --fav: #ffc107;
+      --fav-glow: rgba(255,193,7,0.2);
+      --radius: 14px;
+      --radius-sm: 8px;
+      --shadow: 0 4px 24px rgba(0,0,0,0.45);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      --drawer-width: 440px;
+      /* Safe area fallbacks */
+      --sat: env(safe-area-inset-top,    0px);
+      --sar: env(safe-area-inset-right,  0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left,   0px);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html { height: 100%; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      min-height: 100%;
+      /* Leave room for home indicator */
+      padding-bottom: max(60px, calc(var(--sab) + 20px));
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* ─── Offline / Online Banner ─── */
+    #status-banner {
+      position: fixed;
+      top: calc(var(--sat) + 4px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-80px);
+      z-index: 500;
+      padding: 8px 20px;
+      border-radius: 20px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #status-banner.show    { transform: translateX(-50%) translateY(0); }
+    #status-banner.offline { background: #c62828; color: #fff; }
+    #status-banner.online  { background: #2e7d32; color: #fff; }
+
+    /* ─── Header ─── */
+    header {
+      background: linear-gradient(135deg, #1a1d27 0%, #0f1117 100%);
+      border-bottom: 1px solid var(--border);
+      /* push down below status bar in standalone mode */
+      padding: max(28px, calc(var(--sat) + 14px)) 24px 20px;
+      padding-left:  max(24px, calc(var(--sal) + 16px));
+      padding-right: max(24px, calc(var(--sar) + 16px));
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+
+    .header-left h1 {
+      font-size: 1.9rem; font-weight: 700; letter-spacing: -0.5px;
+      background: linear-gradient(135deg, #fff 30%, #8b90b8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .header-left p { color: var(--muted); font-size: 0.82rem; margin-top: 3px; }
+
+    .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    #last-updated { color: var(--muted); font-size: 0.78rem; }
+
+    .btn {
+      background: var(--surface2); color: var(--text);
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 7px 14px; font-size: 0.82rem; cursor: pointer;
+      transition: all 0.18s; display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--font); min-height: 36px; touch-action: manipulation;
+    }
+    .btn:hover, .btn:active { background: var(--accent); border-color: var(--accent); }
+
+    .btn-icon {
+      background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+      border-radius: var(--radius-sm); width: 36px; height: 36px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 1rem; cursor: pointer; transition: all 0.18s; touch-action: manipulation;
+    }
+    .btn-icon:hover, .btn-icon:active { background: var(--accent); border-color: var(--accent); }
+
+    /* ─── Toggle ─── */
+    .toggle-wrap {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 0.8rem; color: var(--muted); cursor: pointer; user-select: none;
+      touch-action: manipulation;
+    }
+    .toggle { position: relative; width: 36px; height: 20px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle-track {
+      position: absolute; inset: 0; background: var(--surface2);
+      border-radius: 20px; border: 1px solid var(--border);
+      transition: background 0.2s; cursor: pointer;
+    }
+    .toggle input:checked + .toggle-track { background: var(--accent); border-color: var(--accent); }
+    .toggle-track::after {
+      content: ''; position: absolute; width: 14px; height: 14px;
+      background: #fff; border-radius: 50%; top: 2px; left: 2px; transition: transform 0.2s;
+    }
+    .toggle input:checked + .toggle-track::after { transform: translateX(16px); }
+    .toggle-fav input:checked + .toggle-track { background: var(--fav); border-color: var(--fav); }
+
+    /* ─── Filter Bar ─── */
+    .filter-bar {
+      padding: 14px 24px;
+      padding-left:  max(24px, calc(var(--sal) + 16px));
+      padding-right: max(24px, calc(var(--sar) + 16px));
+      display: flex; flex-wrap: nowrap; align-items: center;
+      gap: 8px; border-bottom: 1px solid var(--border); background: var(--bg);
+      overflow-x: auto; -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .filter-bar::-webkit-scrollbar { display: none; }
+
+    .filter-divider { width: 1px; height: 20px; background: var(--border); flex-shrink: 0; margin: 0 2px; }
+    .filter-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; align-self: center; margin-right: 2px; flex-shrink: 0; }
+
+    .sport-chip {
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 20px; padding: 6px 14px; font-size: 0.8rem; font-weight: 500;
+      cursor: pointer; transition: all 0.18s; user-select: none;
+      flex-shrink: 0; touch-action: manipulation; white-space: nowrap;
+    }
+    .sport-chip.active { color: #fff; border-color: transparent; }
+
+    .faves-chip {
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 20px; padding: 6px 14px; font-size: 0.8rem; font-weight: 600;
+      cursor: pointer; transition: all 0.2s; user-select: none;
+      display: inline-flex; align-items: center; gap: 5px;
+      flex-shrink: 0; touch-action: manipulation; white-space: nowrap;
+    }
+    .faves-chip.active {
+      background: var(--fav); border-color: var(--fav);
+      color: #1a1400; box-shadow: 0 0 12px var(--fav-glow);
+    }
+
+    /* ─── Main ─── */
+    .main {
+      padding: 20px;
+      padding-left:  max(20px, calc(var(--sal) + 16px));
+      padding-right: max(20px, calc(var(--sar) + 16px));
+      max-width: 1400px; margin: 0 auto;
+    }
+
+    .loading-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px,1fr)); gap: 16px; }
+    .skeleton { background: var(--surface); border-radius: var(--radius); height: 140px; animation: pulse 1.5s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{opacity:.6}50%{opacity:.3} }
+
+    .empty-state { text-align: center; padding: 60px 24px; color: var(--muted); }
+    .empty-state .icon { font-size: 3rem; margin-bottom: 12px; }
+    .empty-state h3 { font-size: 1.1rem; margin-bottom: 8px; color: var(--text); }
+
+    .sport-section { margin-bottom: 36px; }
+    .sport-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .sport-badge  { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .sport-title  { font-size: 0.95rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; }
+    .sport-count  { font-size: 0.75rem; background: var(--surface2); color: var(--muted); border-radius: 10px; padding: 2px 8px; }
+
+    .games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px,1fr)); gap: 14px; }
+
+    /* ─── Game Card ─── */
+    .game-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+      transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s;
+      position: relative; overflow: hidden;
+      cursor: default;
+    }
+    @media (hover: hover) {
+      .game-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: var(--accent); }
+    }
+    .game-card:active { transform: scale(0.99); }
+    .game-card.live {
+      border-color: rgba(239,83,80,0.4);
+      box-shadow: 0 0 0 1px rgba(239,83,80,0.1), inset 0 0 40px rgba(239,83,80,0.04);
+    }
+    .game-card.has-fav { border-color: rgba(255,193,7,0.35); }
+    .game-card.has-fav::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, var(--fav) 0%, transparent 100%);
+    }
+    .game-card.live.has-fav {
+      border-color: rgba(255,193,7,0.4);
+      box-shadow: 0 0 0 1px rgba(255,193,7,0.12), inset 0 0 40px rgba(255,193,7,0.04);
+    }
+
+    .card-top { display: flex; align-items: center; justify-content: space-between; }
+
+    .game-status { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.6px; border-radius: 6px; padding: 3px 8px; text-transform: uppercase; }
+    .status-live { background: var(--live-glow); color: var(--live); animation: live-blink 2s ease-in-out infinite; }
+    @keyframes live-blink { 0%,100%{opacity:1}50%{opacity:.7} }
+    .status-pre  { background: rgba(66,165,245,0.15); color: var(--upcoming); }
+    .status-post { background: rgba(102,187,106,0.15); color: var(--final); }
+
+    .live-detail { font-size: 0.75rem; color: var(--muted); }
+
+    .teams { display: flex; flex-direction: column; gap: 10px; }
+    .team-row { display: flex; align-items: center; gap: 10px; }
+    .team-logo { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; border-radius: 4px; }
+    .team-logo-placeholder {
+      width: 34px; height: 34px; background: var(--surface2); border-radius: 4px;
+      display: flex; align-items: center; justify-content: center; font-size: 1rem; flex-shrink: 0;
+    }
+    .team-info { flex: 1; min-width: 0; }
+    .team-name-row { display: flex; align-items: center; gap: 5px; }
+    .team-name { font-size: 0.92rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .team-fav-star { font-size: 0.72rem; color: var(--fav); flex-shrink: 0; }
+    .team-record { font-size: 0.72rem; color: var(--muted); }
+    .team-score { font-size: 1.4rem; font-weight: 800; min-width: 36px; text-align: right; letter-spacing: -0.5px; }
+    .score-hidden { font-size: 1rem; color: var(--muted); letter-spacing: 2px; }
+    .score-winner { color: #fff; }
+    .score-loser  { color: var(--muted); }
+    .teams-divider { height: 1px; background: var(--border); margin: 0 44px; }
+
+    .card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .networks { display: flex; flex-wrap: wrap; gap: 5px; }
+
+    .network-badge { font-size: 0.68rem; font-weight: 700; border-radius: 5px; padding: 2px 7px; white-space: nowrap; letter-spacing: 0.3px; }
+    .network-badge.owned     { opacity: 1; }
+    .network-badge.not-owned { opacity: 0.3; filter: grayscale(0.6); }
+
+    .net-espn      { background:#c62828; color:#fff }
+    .net-espn2     { background:#c62828; color:#fff }
+    .net-espnu     { background:#c62828; color:#fff }
+    .net-espnplus  { background:#c62828; color:#fff }
+    .net-abc       { background:#283593; color:#fff }
+    .net-nbc       { background:#f57f17; color:#000 }
+    .net-cbs       { background:#1565c0; color:#fff }
+    .net-fox       { background:#e65100; color:#fff }
+    .net-fs1       { background:#e65100; color:#fff }
+    .net-fs2       { background:#e65100; color:#fff }
+    .net-tbs       { background:#00838f; color:#fff }
+    .net-tnt       { background:#4a148c; color:#fff }
+    .net-trutv     { background:#7b1fa2; color:#fff }
+    .net-usa       { background:#0d47a1; color:#fff }
+    .net-peacock   { background:#0288d1; color:#fff }
+    .net-prime     { background:#232f3e; color:#00a8e1; border:1px solid #00a8e1 }
+    .net-appletv   { background:#1c1c1e; color:#fff; border:1px solid #555 }
+    .net-disney    { background:#0d3b8e; color:#fff }
+    .net-hbo       { background:#5c3398; color:#fff }
+    .net-max       { background:#5c3398; color:#fff }
+    .net-netflix   { background:#e50914; color:#fff }
+    .net-paramount { background:#1565c0; color:#fff }
+    .net-sling     { background:#00b4d8; color:#fff }
+    .net-youtube   { background:#c62828; color:#fff }
+    .net-fubotv    { background:#e65100; color:#fff }
+    .net-dazn      { background:#000; color:#00e5ff; border:1px solid #00e5ff }
+    .net-golf      { background:#2e7d32; color:#fff }
+    .net-tennis    { background:#558b2f; color:#fff }
+    .net-nfl       { background:#013369; color:#fff }
+    .net-nba       { background:#c9632a; color:#fff }
+    .net-mlb       { background:#c62828; color:#fff }
+    .net-nhl       { background:#1565c0; color:#fff }
+    .net-cbssports { background:#1565c0; color:#fff }
+    .net-bein      { background:#8b0000; color:#fff }
+    .net-default   { background:var(--surface2); color:var(--text); border:1px solid var(--border) }
+
+    .score-toggle-wrap { display:flex; align-items:center; gap:6px; font-size:0.72rem; color:var(--muted); touch-action:manipulation; }
+    .score-toggle { position:relative; width:30px; height:17px; flex-shrink:0; }
+    .score-toggle input { opacity:0; width:0; height:0; }
+    .score-toggle-track {
+      position:absolute; inset:0; background:var(--surface2);
+      border-radius:20px; border:1px solid var(--border);
+      transition:background 0.2s; cursor:pointer;
+    }
+    .score-toggle input:checked + .score-toggle-track { background:var(--live); border-color:var(--live); }
+    .score-toggle-track::after {
+      content:''; position:absolute; width:11px; height:11px; background:#fff;
+      border-radius:50%; top:2px; left:2px; transition:transform 0.2s;
+    }
+    .score-toggle input:checked + .score-toggle-track::after { transform:translateX(13px); }
+
+    .event-card .event-title   { font-size:1rem; font-weight:600; }
+    .event-card .event-subtitle{ font-size:0.8rem; color:var(--muted); margin-top:4px; }
+
+    .unavailable-overlay {
+      position:absolute; top:8px; right:8px;
+      background:rgba(0,0,0,0.6); color:var(--muted);
+      font-size:0.65rem; border-radius:5px; padding:2px 6px;
+    }
+
+    /* ═══════════════════════════════════════════
+       SETTINGS DRAWER
+    ═══════════════════════════════════════════ */
+    .settings-overlay {
+      position:fixed; inset:0; background:rgba(0,0,0,0.55);
+      backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px);
+      z-index:200; opacity:0; pointer-events:none; transition:opacity 0.25s;
+    }
+    .settings-overlay.open { opacity:1; pointer-events:all; }
+
+    .settings-drawer {
+      position:fixed; top:0; right:0; bottom:0;
+      width:var(--drawer-width); max-width:100vw;
+      background:#12151f; border-left:1px solid var(--border);
+      z-index:201; display:flex; flex-direction:column;
+      transform:translateX(100%);
+      transition:transform 0.28s cubic-bezier(0.4,0,0.2,1);
+      box-shadow:-8px 0 40px rgba(0,0,0,0.5);
+      /* full height including status bar area */
+      padding-top: var(--sat);
+      padding-right: var(--sar);
+    }
+    .settings-drawer.open { transform:translateX(0); }
+
+    .drawer-header {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:18px 20px; border-bottom:1px solid var(--border); flex-shrink:0;
+    }
+    .drawer-header h2 { font-size:1.1rem; font-weight:700; }
+    .drawer-close {
+      background:var(--surface2); border:1px solid var(--border); color:var(--text);
+      border-radius:var(--radius-sm); width:36px; height:36px;
+      display:flex; align-items:center; justify-content:center;
+      cursor:pointer; font-size:1.1rem; transition:all 0.18s; touch-action:manipulation;
+    }
+    .drawer-close:hover, .drawer-close:active { background:#c62828; border-color:#c62828; }
+
+    .drawer-tabs { display:flex; border-bottom:1px solid var(--border); flex-shrink:0; }
+    .drawer-tab {
+      flex:1; padding:12px 8px; text-align:center;
+      font-size:0.8rem; font-weight:600; color:var(--muted);
+      cursor:pointer; border-bottom:2px solid transparent;
+      transition:all 0.18s; user-select:none; touch-action:manipulation;
+    }
+    .drawer-tab.active { color:var(--text); border-bottom-color:var(--accent); }
+
+    .drawer-body { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:20px; display:flex; flex-direction:column; gap:24px; }
+
+    .tab-pane { display:none; flex-direction:column; gap:24px; }
+    .tab-pane.active { display:flex; }
+
+    .drawer-section-title { font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:1px; color:var(--muted); margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; }
+    .service-category-label { font-size:0.68rem; font-weight:600; text-transform:uppercase; letter-spacing:0.8px; color:var(--accent); margin:14px 0 8px; }
+    .service-category-label:first-child { margin-top:0; }
+    .services-grid { display:flex; flex-wrap:wrap; gap:7px; }
+
+    .service-chip {
+      display:inline-flex; align-items:center; gap:6px;
+      background:var(--surface2); border:1px solid var(--border);
+      border-radius:20px; padding:6px 12px;
+      font-size:0.78rem; font-weight:500; color:var(--muted);
+      cursor:pointer; transition:all 0.16s; user-select:none; touch-action:manipulation;
+    }
+    .service-chip.active { background:rgba(92,107,192,0.2); border-color:var(--accent); color:#fff; }
+
+    .custom-input-row { display:flex; gap:8px; margin-top:10px; }
+    .custom-input-row input {
+      flex:1; background:var(--surface2); border:1px solid var(--border);
+      border-radius:var(--radius-sm); padding:10px 12px;
+      color:var(--text); font-size:0.9rem; font-family:var(--font); outline:none;
+      transition:border-color 0.18s; -webkit-appearance:none;
+    }
+    .custom-input-row input:focus { border-color:var(--accent); }
+    .custom-input-row input::placeholder { color:var(--muted); }
+    .custom-input-row button {
+      background:var(--accent); border:none; border-radius:var(--radius-sm);
+      color:#fff; padding:10px 16px; font-size:0.9rem;
+      cursor:pointer; font-family:var(--font); touch-action:manipulation;
+    }
+
+    .removable-tag { display:inline-flex; align-items:center; gap:6px; border-radius:20px; padding:5px 10px; font-size:0.75rem; }
+    .removable-tag.service-tag { background:rgba(92,107,192,0.15); border:1px solid var(--accent); color:#fff; }
+    .removable-tag.fav-tag     { background:rgba(255,193,7,0.12);  border:1px solid var(--fav);    color:var(--fav); }
+    .removable-tag button { background:none; border:none; color:var(--muted); cursor:pointer; font-size:0.8rem; padding:0; touch-action:manipulation; }
+    .removable-tag button:hover, .removable-tag button:active { color:var(--live); }
+
+    .tag-list { display:flex; flex-wrap:wrap; gap:7px; margin-top:4px; }
+    .tag-list-empty { font-size:0.78rem; color:var(--muted); }
+
+    .sports-settings-list { display:flex; flex-direction:column; gap:2px; }
+    .sport-settings-row { display:flex; align-items:center; justify-content:space-between; padding:12px; border-radius:var(--radius-sm); transition:background 0.15s; }
+    .sport-settings-row:hover, .sport-settings-row:active { background:var(--surface2); }
+    .sport-settings-info  { display:flex; align-items:center; gap:10px; }
+    .sport-settings-dot   { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+    .sport-settings-name  { font-size:0.88rem; font-weight:500; }
+    .sport-settings-emoji { font-size:1.1rem; }
+
+    .teams-sport-group { margin-bottom:16px; }
+    .teams-group-label { font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:var(--muted); margin-bottom:8px; display:flex; align-items:center; gap:6px; }
+    .teams-grid { display:flex; flex-wrap:wrap; gap:7px; }
+
+    .team-chip {
+      display:inline-flex; align-items:center; gap:6px;
+      background:var(--surface2); border:1px solid var(--border);
+      border-radius:20px; padding:6px 11px;
+      font-size:0.78rem; font-weight:500; color:var(--muted);
+      cursor:pointer; transition:all 0.16s; user-select:none; touch-action:manipulation;
+    }
+    .team-chip img { width:16px; height:16px; object-fit:contain; border-radius:2px; }
+    .team-chip.active { background:rgba(255,193,7,0.15); border-color:var(--fav); color:var(--fav); }
+    .no-teams-note { font-size:0.8rem; color:var(--muted); font-style:italic; }
+
+    .toggle-sm { position:relative; width:36px; height:20px; flex-shrink:0; }
+    .toggle-sm input { opacity:0; width:0; height:0; }
+    .toggle-sm-track { position:absolute; inset:0; background:var(--surface2); border-radius:20px; border:1px solid var(--border); transition:background 0.2s; cursor:pointer; }
+    .toggle-sm input:checked + .toggle-sm-track { background:var(--accent); border-color:var(--accent); }
+    .toggle-sm-track::after { content:''; position:absolute; width:14px; height:14px; background:#fff; border-radius:50%; top:2px; left:2px; transition:transform 0.2s; }
+    .toggle-sm input:checked + .toggle-sm-track::after { transform:translateX(16px); }
+
+    .drawer-footer { padding:16px 20px; padding-bottom:max(16px, calc(var(--sab) + 12px)); border-top:1px solid var(--border); display:flex; gap:8px; flex-shrink:0; }
+    .btn-reset { background:transparent; border:1px solid var(--border); color:var(--muted); border-radius:var(--radius-sm); padding:10px 16px; font-size:0.85rem; cursor:pointer; transition:all 0.18s; font-family:var(--font); touch-action:manipulation; }
+    .btn-reset:hover, .btn-reset:active { border-color:var(--live); color:var(--live); }
+    .btn-done { flex:1; background:var(--accent); border:none; color:#fff; border-radius:var(--radius-sm); padding:10px 16px; font-size:0.85rem; font-weight:600; cursor:pointer; transition:filter 0.18s; font-family:var(--font); touch-action:manipulation; }
+    .btn-done:hover, .btn-done:active { filter:brightness(1.15); }
+
+    /* ─── Install prompt (iOS hint) ─── */
+    #install-hint {
+      display: none;
+      margin: 12px 20px 0;
+      padding: 12px 16px;
+      background: rgba(92,107,192,0.12);
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      font-size: 0.8rem;
+      color: var(--text);
+      line-height: 1.5;
+    }
+    #install-hint strong { color: var(--accent); }
+    #install-hint-close {
+      float: right; background: none; border: none; color: var(--muted);
+      cursor: pointer; font-size: 1rem; margin-left: 8px; touch-action: manipulation;
+    }
+
+    /* ─── Responsive ─── */
+    @media (max-width: 600px) {
+      .header-left h1 { font-size: 1.5rem; }
+      .games-grid { grid-template-columns: 1fr; }
+      .settings-drawer { width: 100vw; border-left: none; }
+      /* hide some header toggles on very small screens to prevent overflow */
+      #last-updated { display: none; }
+    }
+
+    /* ─── Standalone-mode tweaks ─── */
+    @media (display-mode: standalone) {
+      /* slightly smaller header padding since we already handle safe area */
+      .header-left h1 { font-size: 1.7rem; }
+    }
+
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<!-- ─── Status Banner ──────────────────────── -->
+<div id="status-banner"></div>
+
+<!-- ─── Header ───────────────────────────────── -->
+<header>
+  <div class="header-left">
+    <h1>🏟 Sports Today</h1>
+    <p id="today-date"></p>
+  </div>
+  <div class="header-right">
+    <span id="last-updated"></span>
+    <label class="toggle-wrap" title="Reveal all scores globally">
+      <span class="toggle">
+        <input type="checkbox" id="global-scores-toggle" />
+        <span class="toggle-track"></span>
+      </span>
+      <span id="global-scores-label">Scores Off</span>
+    </label>
+    <label class="toggle-wrap" title="Only show games on your services">
+      <span class="toggle">
+        <input type="checkbox" id="my-services-filter" />
+        <span class="toggle-track"></span>
+      </span>
+      My Services Only
+    </label>
+    <button class="btn" id="refresh-btn">↻ Refresh</button>
+    <button class="btn-icon" id="settings-btn" title="Settings">⚙️</button>
+  </div>
+</header>
+
+<!-- ─── Install Hint (shown once on mobile browsers) ─── -->
+<div id="install-hint">
+  <button id="install-hint-close">✕</button>
+  <strong>Add to Home Screen</strong><br>
+  Tap <strong>Share ⬆</strong> then <strong>"Add to Home Screen"</strong> to install Sports Today as an app.
+</div>
+
+<!-- ─── Filter Bar ────────────────────────────── -->
+<div class="filter-bar" id="filter-bar"></div>
+
+<!-- ─── Main Content ─────────────────────────── -->
+<main class="main" id="main-content">
+  <div class="loading-grid">
+    <div class="skeleton"></div><div class="skeleton"></div>
+    <div class="skeleton"></div><div class="skeleton"></div>
+    <div class="skeleton"></div><div class="skeleton"></div>
+  </div>
+</main>
+
+<!-- ─── Settings Overlay ─────────────────────── -->
+<div class="settings-overlay" id="settings-overlay"></div>
+
+<!-- ─── Settings Drawer ──────────────────────── -->
+<div class="settings-drawer" id="settings-drawer">
+  <div class="drawer-header">
+    <h2>⚙️ Settings</h2>
+    <button class="drawer-close" id="drawer-close">✕</button>
+  </div>
+  <div class="drawer-tabs">
+    <div class="drawer-tab active" data-tab="favorites">⭐ Favorites</div>
+    <div class="drawer-tab" data-tab="services">📺 Services</div>
+    <div class="drawer-tab" data-tab="sports">🏟 Sports</div>
+  </div>
+  <div class="drawer-body">
+    <div class="tab-pane active" id="tab-favorites"></div>
+    <div class="tab-pane"        id="tab-services"></div>
+    <div class="tab-pane"        id="tab-sports"></div>
+  </div>
+  <div class="drawer-footer">
+    <button class="btn-reset" id="btn-reset-settings">Reset Defaults</button>
+    <button class="btn-done"  id="btn-done-settings">Done</button>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════
+//  KNOWN SERVICES
+// ══════════════════════════════════════════════════════════
+const KNOWN_SERVICES = [
+  {name:'Netflix',           category:'Streaming'},
+  {name:'Disney+',           category:'Streaming'},
+  {name:'Hulu',              category:'Streaming'},
+  {name:'Max',               category:'Streaming'},
+  {name:'HBO',               category:'Streaming'},
+  {name:'HBO Max',           category:'Streaming'},
+  {name:'Apple TV+',         category:'Streaming'},
+  {name:'Prime Video',       category:'Streaming'},
+  {name:'Amazon Prime Video',category:'Streaming'},
+  {name:'Peacock',           category:'Streaming'},
+  {name:'Paramount+',        category:'Streaming'},
+  {name:'ESPN+',             category:'Streaming'},
+  {name:'DAZN',              category:'Streaming'},
+  {name:'fuboTV',            category:'Streaming'},
+  {name:'YouTube TV',        category:'Streaming'},
+  {name:'Sling TV',          category:'Streaming'},
+  {name:'DirecTV Stream',    category:'Streaming'},
+  {name:'Philo',             category:'Streaming'},
+  {name:'ABC',               category:'Broadcast'},
+  {name:'NBC',               category:'Broadcast'},
+  {name:'CBS',               category:'Broadcast'},
+  {name:'FOX',               category:'Broadcast'},
+  {name:'The CW',            category:'Broadcast'},
+  {name:'ESPN',              category:'Cable'},
+  {name:'ESPN2',             category:'Cable'},
+  {name:'ESPNU',             category:'Cable'},
+  {name:'ESPNews',           category:'Cable'},
+  {name:'FS1',               category:'Cable'},
+  {name:'FS2',               category:'Cable'},
+  {name:'TBS',               category:'Cable'},
+  {name:'TNT',               category:'Cable'},
+  {name:'TruTV',             category:'Cable'},
+  {name:'USA Network',       category:'Cable'},
+  {name:'Golf Channel',      category:'Cable'},
+  {name:'Tennis Channel',    category:'Cable'},
+  {name:'NFL Network',       category:'Cable'},
+  {name:'NBA TV',            category:'Cable'},
+  {name:'MLB Network',       category:'Cable'},
+  {name:'NHL Network',       category:'Cable'},
+  {name:'CBS Sports Network',category:'Cable'},
+  {name:'beIN Sports',       category:'Cable'},
+  {name:'Univision',         category:'Cable'},
+  {name:'TUDN',              category:'Cable'},
+];
+
+// ══════════════════════════════════════════════════════════
+//  SPORTS REGISTRY
+// ══════════════════════════════════════════════════════════
+const SPORTS_REGISTRY = {
+  nba:       {label:'NBA',                     color:'#c9632a',emoji:'🏀',url:'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'},
+  wnba:      {label:'WNBA',                    color:'#e91e8c',emoji:'🏀',url:'https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard'},
+  nhl:       {label:'NHL',                     color:'#1565c0',emoji:'🏒',url:'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard'},
+  mlb:       {label:'MLB',                     color:'#c62828',emoji:'⚾',url:'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard'},
+  nfl:       {label:'NFL',                     color:'#2e7d32',emoji:'🏈',url:'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard'},
+  mls:       {label:'MLS',                     color:'#1a237e',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard'},
+  nwsl:      {label:'NWSL',                    color:'#ad1457',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/usa.nwsl/scoreboard'},
+  ncaabb:    {label:'NCAA Basketball',         color:'#e65100',emoji:'🏀',url:'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard'},
+  ncaafb:    {label:'NCAA Football',           color:'#4e342e',emoji:'🏈',url:'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard'},
+  ncaawbb:   {label:"NCAA Women's Basketball", color:'#f06292',emoji:'🏀',url:'https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard'},
+  pl:        {label:'Premier League',          color:'#6a0dad',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard'},
+  ucl:       {label:'Champions League',        color:'#0d47a1',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard'},
+  laliga:    {label:'La Liga',                 color:'#ff6f00',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard'},
+  seriea:    {label:'Serie A',                 color:'#37474f',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard'},
+  bundesliga:{label:'Bundesliga',              color:'#d32f2f',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard'},
+  ligue1:    {label:'Ligue 1',                 color:'#1565c0',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard'},
+  f1:        {label:'Formula 1',               color:'#b71c1c',emoji:'🏎',url:'https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard'},
+  tennis:    {label:'Tennis',                  color:'#558b2f',emoji:'🎾',url:'https://site.api.espn.com/apis/site/v2/sports/tennis/scoreboard'},
+  golf:      {label:'Golf',                    color:'#2e7d32',emoji:'⛳',url:'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard'},
+  rugby:     {label:'Rugby',                   color:'#4e342e',emoji:'🏉',url:'https://site.api.espn.com/apis/site/v2/sports/rugby/scoreboard'},
+};
+
+// ══════════════════════════════════════════════════════════
+//  DEFAULTS + STORAGE
+// ══════════════════════════════════════════════════════════
+const DEFAULT_SERVICES = [
+  'Netflix','Peacock','Sling TV','ESPN','ESPN+','ESPN2','ESPNU','ESPNews',
+  'ABC','NBC','CBS','FOX','FS1','FS2','TBS','TNT',
+  'Prime Video','Amazon Prime Video','Apple TV+','Disney+','HBO','Max','HBO Max'
+];
+const DEFAULT_SPORTS = ['nba','nhl','mlb','nfl','mls','pl','f1','ucl','tennis','ncaabb','ncaafb'];
+const STORAGE_KEY = 'sports-today-v3';
+
+let userServices   = new Set(DEFAULT_SERVICES);
+let customServices = [];
+let enabledSports  = new Set(DEFAULT_SPORTS);
+let activeFilters  = new Set(DEFAULT_SPORTS);
+let favoriteTeams  = new Set();
+let favoritesOnly  = false;
+let myServicesOnly = false;
+let globalScoresOn = false;
+let allGames       = {};
+let allTeams       = [];
+let scoreVisibility = {};
+
+function saveSettings() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    services:[...userServices], customServices,
+    sports:[...enabledSports], favorites:[...favoriteTeams]
+  }));
+}
+function loadSettings() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (!d) return;
+    if (Array.isArray(d.services))       userServices   = new Set(d.services);
+    if (Array.isArray(d.customServices)) customServices = d.customServices;
+    if (Array.isArray(d.sports))  { enabledSports = new Set(d.sports); activeFilters = new Set(d.sports); }
+    if (Array.isArray(d.favorites))      favoriteTeams  = new Set(d.favorites);
+  } catch(e){}
+}
+
+// ══════════════════════════════════════════════════════════
+//  PWA — ICON + MANIFEST
+// ══════════════════════════════════════════════════════════
+function buildAppIcon(size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  // Background gradient
+  const bg = ctx.createLinearGradient(0,0,size,size);
+  bg.addColorStop(0,'#1e2233'); bg.addColorStop(1,'#0c0e16');
+  ctx.fillStyle = bg; ctx.fillRect(0,0,size,size);
+  // Accent glow
+  const glow = ctx.createRadialGradient(size*.5,size*.48,0,size*.5,size*.48,size*.42);
+  glow.addColorStop(0,'rgba(92,107,192,0.22)'); glow.addColorStop(1,'rgba(92,107,192,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0,0,size,size);
+  // Subtle grid
+  ctx.strokeStyle='rgba(92,107,192,0.07)'; ctx.lineWidth=1;
+  const step=size/16;
+  for(let i=0;i<=size;i+=step){
+    ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,size);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(size,i);ctx.stroke();
+  }
+  // Stadium emoji
+  ctx.font=`${Math.round(size*.55)}px serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('🏟', size*.5, size*.52);
+  return c.toDataURL('image/png');
+}
+
+function setupPWA() {
+  const icon512 = buildAppIcon(512);
+  const icon192 = buildAppIcon(192);
+  const icon180 = buildAppIcon(180);
+
+  // Apple touch icon
+  const iconLink = document.createElement('link');
+  iconLink.rel = 'apple-touch-icon'; iconLink.href = icon180;
+  document.head.appendChild(iconLink);
+
+  // Web app manifest
+  const manifest = {
+    name: 'Sports Today',
+    short_name: 'Sports',
+    description: 'Live sports scores & schedules',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    orientation: 'any',
+    background_color: '#0f1117',
+    theme_color: '#0f1117',
+    icons: [
+      {src:icon192, sizes:'192x192', type:'image/png', purpose:'any maskable'},
+      {src:icon512, sizes:'512x512', type:'image/png', purpose:'any maskable'},
+    ]
+  };
+  const blob = new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'});
+  const mlink = document.createElement('link');
+  mlink.rel = 'manifest'; mlink.href = URL.createObjectURL(blob);
+  document.head.appendChild(mlink);
+}
+
+// ══════════════════════════════════════════════════════════
+//  SERVICE WORKER
+// ══════════════════════════════════════════════════════════
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('/sw.js')
+    .then(() => console.log('[SW] Registered'))
+    .catch(e => console.warn('[SW] Registration failed:', e));
+}
+
+// ══════════════════════════════════════════════════════════
+//  OFFLINE / ONLINE BANNER
+// ══════════════════════════════════════════════════════════
+let bannerTimer = null;
+function showBanner(msg, type) {
+  const el = document.getElementById('status-banner');
+  if (bannerTimer) clearTimeout(bannerTimer);
+  el.textContent = msg;
+  el.className = `show ${type}`;
+  bannerTimer = setTimeout(() => { el.classList.remove('show'); }, 3500);
+}
+window.addEventListener('offline', () => showBanner('⚡ You\'re offline — showing cached data', 'offline'));
+window.addEventListener('online',  () => { showBanner('✓ Back online', 'online'); fetchAll().then(renderAll); });
+
+// ══════════════════════════════════════════════════════════
+//  INSTALL HINT (Safari / iOS)
+// ══════════════════════════════════════════════════════════
+function maybeShowInstallHint() {
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  const dismissed = sessionStorage.getItem('install-hint-dismissed');
+  if (isIOS && !isStandalone && !dismissed) {
+    document.getElementById('install-hint').style.display = 'block';
+  }
+}
+document.getElementById('install-hint-close').addEventListener('click', () => {
+  document.getElementById('install-hint').style.display = 'none';
+  sessionStorage.setItem('install-hint-dismissed', '1');
+});
+
+// ══════════════════════════════════════════════════════════
+//  NETWORK HELPERS
+// ══════════════════════════════════════════════════════════
+function netClass(name) {
+  const n = name.toLowerCase().replace(/\s+/g,'');
+  if(n.includes('espn+') || n.includes('espnplus')) return 'net-espnplus';
+  if(n.includes('espn2'))    return 'net-espn2';
+  if(n.includes('espnu'))    return 'net-espnu';
+  if(n.includes('espn'))     return 'net-espn';
+  if(n==='abc')              return 'net-abc';
+  if(n.includes('nbc'))      return 'net-nbc';
+  if(n==='cbs')              return 'net-cbs';
+  if(n==='fox')              return 'net-fox';
+  if(n==='fs1')              return 'net-fs1';
+  if(n==='fs2')              return 'net-fs2';
+  if(n==='tbs')              return 'net-tbs';
+  if(n==='tnt')              return 'net-tnt';
+  if(n.includes('trutv'))    return 'net-trutv';
+  if(n.includes('usa'))      return 'net-usa';
+  if(n.includes('peacock'))  return 'net-peacock';
+  if(n.includes('amazon')||n.includes('prime')) return 'net-prime';
+  if(n.includes('apple'))    return 'net-appletv';
+  if(n.includes('disney'))   return 'net-disney';
+  if(n.includes('hbo'))      return 'net-hbo';
+  if(n==='max')              return 'net-max';
+  if(n.includes('netflix'))  return 'net-netflix';
+  if(n.includes('paramount'))return 'net-paramount';
+  if(n.includes('sling'))    return 'net-sling';
+  if(n.includes('youtube'))  return 'net-youtube';
+  if(n.includes('fubo'))     return 'net-fubotv';
+  if(n.includes('dazn'))     return 'net-dazn';
+  if(n.includes('golf'))     return 'net-golf';
+  if(n.includes('tennis'))   return 'net-tennis';
+  if(n.includes('nfl'))      return 'net-nfl';
+  if(n.includes('nba'))      return 'net-nba';
+  if(n.includes('mlb'))      return 'net-mlb';
+  if(n.includes('nhl'))      return 'net-nhl';
+  if(n.includes('cbssports'))return 'net-cbssports';
+  if(n.includes('bein'))     return 'net-bein';
+  return 'net-default';
+}
+function isOwned(name) {
+  const all = new Set([...userServices,...customServices]);
+  if(all.has(name)) return true;
+  const n = name.toLowerCase();
+  for(const s of all) if(n.includes(s.toLowerCase())||s.toLowerCase().includes(n)) return true;
+  return false;
+}
+
+// ══════════════════════════════════════════════════════════
+//  ESPN HELPERS
+// ══════════════════════════════════════════════════════════
+function getNetworks(ev) {
+  const nets=new Set();
+  (ev.competitions?.[0]?.broadcasts||[]).forEach(b=>(b.names||[]).forEach(n=>nets.add(n)));
+  return [...nets].filter(Boolean);
+}
+function getStatus(ev) {
+  const s=ev.competitions?.[0]?.status;
+  if(!s) return{state:'pre',detail:''};
+  return{state:s.type?.state||'pre',detail:s.type?.shortDetail||s.displayClock||'',completed:s.type?.completed||false};
+}
+function getCompetitors(ev) {
+  return(ev.competitions?.[0]?.competitors||[]).map(c=>({
+    id:c.id,name:c.team?.displayName||c.athlete?.displayName||c.displayName||'TBD',
+    abbr:c.team?.abbreviation||'',logo:c.team?.logo||c.athlete?.headshot?.href||'',
+    score:c.score,record:c.records?.[0]?.summary||'',homeAway:c.homeAway,winner:c.winner
+  }));
+}
+function getStartTime(ev) {
+  if(!ev.date) return '';
+  return new Date(ev.date).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+}
+
+// ══════════════════════════════════════════════════════════
+//  FETCH
+// ══════════════════════════════════════════════════════════
+async function fetchSport(key) {
+  const s=SPORTS_REGISTRY[key]; if(!s) return [];
+  try {
+    const r=await fetch(s.url,{cache:'no-store'});
+    if(!r.ok) return [];
+    return((await r.json()).events||[]).map(ev=>({...ev,_sport:key}));
+  } catch(e){ return []; }
+}
+async function fetchAll() {
+  const keys=[...enabledSports];
+  const res=await Promise.all(keys.map(k=>fetchSport(k)));
+  allGames={};
+  keys.forEach((k,i)=>{allGames[k]=res[i];});
+  collectAllTeams();
+  document.getElementById('last-updated').textContent=
+    'Updated '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+}
+function collectAllTeams() {
+  const seen=new Set(); allTeams=[];
+  for(const [sk,evs] of Object.entries(allGames)) {
+    const sport=SPORTS_REGISTRY[sk];
+    for(const ev of evs) for(const c of getCompetitors(ev)) {
+      if(!c.name||c.name==='TBD'||seen.has(c.name)) continue;
+      seen.add(c.name);
+      allTeams.push({name:c.name,sport:sk,sportLabel:sport?.label||'',color:sport?.color||'#666',logo:c.logo});
+    }
+  }
+  allTeams.sort((a,b)=>a.sport.localeCompare(b.sport)||a.name.localeCompare(b.name));
+}
+
+// ══════════════════════════════════════════════════════════
+//  RENDER — CARDS
+// ══════════════════════════════════════════════════════════
+function renderNetworkBadges(networks) {
+  if(!networks.length) return '<span class="network-badge net-default not-owned">TBD</span>';
+  return networks.map(n=>{
+    const o=isOwned(n);
+    return `<span class="network-badge ${netClass(n)} ${o?'owned':'not-owned'}" title="${o?'In your services':'Not in your services'}">${n}</span>`;
+  }).join('');
+}
+function hasAnyOwnedNetwork(nets){ return nets.some(n=>isOwned(n)); }
+
+function renderTeamRow(comp,isLive,isPost,eventId,scoreShown) {
+  const logo=comp.logo?`<img class="team-logo" src="${comp.logo}" alt="${comp.name}" onerror="this.style.display='none'" loading="lazy">`:`<div class="team-logo-placeholder">🏅</div>`;
+  const star=favoriteTeams.has(comp.name)?`<span class="team-fav-star">⭐</span>`:'';
+  let score='';
+  if((isLive||isPost)&&comp.score!==undefined){
+    if(scoreShown){const wc=comp.winner===true?'score-winner':comp.winner===false?'score-loser':'';score=`<span class="team-score ${wc}">${comp.score}</span>`;}
+    else score=`<span class="team-score score-hidden">••</span>`;
+  }
+  return`<div class="team-row">${logo}<div class="team-info"><div class="team-name-row"><span class="team-name">${comp.name}</span>${star}</div>${comp.record?`<div class="team-record">${comp.record}</div>`:''}</div>${score}</div>`;
+}
+
+function renderGameCard(ev) {
+  const sportKey=ev._sport, sport=SPORTS_REGISTRY[sportKey];
+  const status=getStatus(ev), nets=getNetworks(ev);
+  const isLive=status.state==='in', isPost=status.state==='post';
+  const eventId=ev.id||ev.uid||Math.random().toString(36).slice(2);
+  if(scoreVisibility[eventId]===undefined) scoreVisibility[eventId]=false;
+  const scoreShown=globalScoresOn?true:scoreVisibility[eventId];
+  const comps=getCompetitors(ev);
+  const hasFav=comps.some(c=>favoriteTeams.has(c.name));
+  const badge=isLive?`<span class="game-status status-live">● Live</span>`:isPost?`<span class="game-status status-post">Final</span>`:`<span class="game-status status-pre">${getStartTime(ev)}</span>`;
+  const toggle=(isLive||isPost)?`<label class="score-toggle-wrap" onclick="event.stopPropagation()"><span class="score-toggle"><input type="checkbox" ${scoreShown?'checked':''} onchange="toggleScore('${eventId}',this.checked)"/><span class="score-toggle-track"></span></span>${scoreShown?'Score On':'Score Off'}</label>`:'';
+  const notOn=!myServicesOnly&&nets.length&&!hasAnyOwnedNetwork(nets)?'<div class="unavailable-overlay">Not on your services</div>':'';
+  let teams='';
+  if(comps.length>=2){const a=comps.find(c=>c.homeAway==='away')||comps[0],h=comps.find(c=>c.homeAway==='home')||comps[1];teams=`<div class="teams" data-event="${eventId}">${renderTeamRow(a,isLive,isPost,eventId,scoreShown)}<div class="teams-divider"></div>${renderTeamRow(h,isLive,isPost,eventId,scoreShown)}</div>`;}
+  else if(comps.length===1) teams=`<div class="teams" data-event="${eventId}">${renderTeamRow(comps[0],isLive,isPost,eventId,scoreShown)}</div>`;
+  else teams=`<div class="event-card"><div class="event-title">${ev.name||ev.shortName||'Event'}</div><div class="event-subtitle">${ev.shortName!==ev.name?(ev.shortName||''):''}</div></div>`;
+  return`<div class="game-card ${isLive?'live':''} ${hasFav?'has-fav':''}" data-event-id="${eventId}">${notOn}<div class="card-top">${badge}${isLive?`<span class="live-detail">${status.detail}</span>`:''}</div>${teams}<div class="card-footer"><div class="networks">${renderNetworkBadges(nets)}</div>${toggle}</div></div>`;
+}
+
+function renderAll() {
+  const main=document.getElementById('main-content');
+  let html='',total=0;
+  for(const key of Object.keys(SPORTS_REGISTRY)) {
+    if(!activeFilters.has(key)||!enabledSports.has(key)) continue;
+    let evs=allGames[key]||[];
+    if(myServicesOnly) evs=evs.filter(ev=>{const n=getNetworks(ev);return!n.length||hasAnyOwnedNetwork(n);});
+    if(favoritesOnly)  evs=evs.filter(ev=>getCompetitors(ev).some(c=>favoriteTeams.has(c.name)));
+    if(!evs.length) continue;
+    total+=evs.length;
+    const sport=SPORTS_REGISTRY[key];
+    evs=[...evs].sort((a,b)=>{const o={in:0,pre:1,post:2},sa=getStatus(a).state,sb=getStatus(b).state;return sa!==sb?(o[sa]??3)-(o[sb]??3):new Date(a.date)-new Date(b.date);});
+    html+=`<div class="sport-section" data-sport="${key}"><div class="sport-header"><div class="sport-badge" style="background:${sport.color}"></div><span class="sport-title">${sport.emoji} ${sport.label}</span><span class="sport-count">${evs.length} game${evs.length!==1?'s':''}</span></div><div class="games-grid">${evs.map(ev=>renderGameCard(ev)).join('')}</div></div>`;
+  }
+  if(!total){
+    const reason=favoritesOnly?' with your favorite teams':myServicesOnly?' on your services':'';
+    html=`<div class="empty-state"><div class="icon">${favoritesOnly?'⭐':'🏟'}</div><h3>No games found</h3><p>Nothing scheduled today${reason}.<br>${favoritesOnly&&favoriteTeams.size===0?'Add favorites in <strong>Settings → ⭐ Favorites</strong>.':'Try adjusting your filters.'}</p></div>`;
+  }
+  main.innerHTML=html;
+}
+
+// ══════════════════════════════════════════════════════════
+//  FILTER BAR
+// ══════════════════════════════════════════════════════════
+function renderFilterBar() {
+  const bar=document.getElementById('filter-bar'); bar.innerHTML='';
+  const fc=document.createElement('span');
+  fc.className=`faves-chip ${favoritesOnly?'active':''}`;fc.id='faves-chip';
+  fc.innerHTML=`⭐ Faves${favoriteTeams.size?` <span style="opacity:.7">(${favoriteTeams.size})</span>`:''}`;
+  fc.addEventListener('click',()=>{favoritesOnly=!favoritesOnly;fc.className=`faves-chip ${favoritesOnly?'active':''}`;renderAll();});
+  bar.appendChild(fc);
+  const d=document.createElement('span');d.className='filter-divider';bar.appendChild(d);
+  const l=document.createElement('span');l.className='filter-label';l.textContent='Sports';bar.appendChild(l);
+  for(const[key,sport] of Object.entries(SPORTS_REGISTRY)){
+    if(!enabledSports.has(key)) continue;
+    const active=activeFilters.has(key);
+    const chip=document.createElement('span');chip.className=`sport-chip ${active?'active':''}`;chip.dataset.sport=key;chip.textContent=`${sport.emoji} ${sport.label}`;
+    if(active) chip.style.background=sport.color;
+    chip.addEventListener('click',()=>{if(activeFilters.has(key)){activeFilters.delete(key);chip.classList.remove('active');chip.style.background='';}else{activeFilters.add(key);chip.classList.add('active');chip.style.background=sport.color;}renderAll();});
+    bar.appendChild(chip);
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  SCORE TOGGLE
+// ══════════════════════════════════════════════════════════
+function toggleScore(eventId,shown){
+  scoreVisibility[eventId]=shown;
+  document.querySelectorAll(`[data-event-id="${eventId}"]`).forEach(card=>{
+    const c=card.querySelector(`[data-event="${eventId}"]`);if(!c)return;
+    let ev=null;for(const g of Object.values(allGames)){ev=g.find(e=>(e.id||e.uid)===eventId);if(ev)break;}
+    if(!ev)return;
+    const st=getStatus(ev),comps=getCompetitors(ev),isLive=st.state==='in',isPost=st.state==='post',ss=globalScoresOn?true:shown;
+    if(comps.length>=2){const a=comps.find(c=>c.homeAway==='away')||comps[0],h=comps.find(c=>c.homeAway==='home')||comps[1];c.innerHTML=renderTeamRow(a,isLive,isPost,eventId,ss)+'<div class="teams-divider"></div>'+renderTeamRow(h,isLive,isPost,eventId,ss);}
+    card.querySelectorAll('.score-toggle-wrap').forEach(l=>{const tn=[...l.childNodes].find(n=>n.nodeType===3);if(tn)tn.textContent=ss?' Score On':' Score Off';});
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+//  SETTINGS DRAWER
+// ══════════════════════════════════════════════════════════
+function openSettings(tab='favorites'){
+  renderFavoritesTab();renderServicesTab();renderSportsTab();switchTab(tab);
+  document.getElementById('settings-overlay').classList.add('open');
+  document.getElementById('settings-drawer').classList.add('open');
+  document.body.style.overflow='hidden';
+}
+function closeSettings(){
+  document.getElementById('settings-overlay').classList.remove('open');
+  document.getElementById('settings-drawer').classList.remove('open');
+  document.body.style.overflow='';
+}
+function switchTab(name){
+  document.querySelectorAll('.drawer-tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===`tab-${name}`));
+}
+document.querySelectorAll('.drawer-tab').forEach(t=>t.addEventListener('click',()=>switchTab(t.dataset.tab)));
+
+// ── Favorites Tab ──
+function renderFavoritesTab(){
+  const pane=document.getElementById('tab-favorites');
+  const curHtml=favoriteTeams.size?[...favoriteTeams].map(name=>{
+    const t=allTeams.find(t=>t.name===name);
+    const lg=t?.logo?`<img src="${t.logo}" style="width:16px;height:16px;object-fit:contain;border-radius:2px;vertical-align:middle" onerror="this.style.display='none'"> `:'';
+    return`<span class="removable-tag fav-tag">${lg}${name}<button onclick="removeFavorite('${name.replace(/'/g,"\\'")}')">✕</button></span>`;
+  }).join(''):'<span class="tag-list-empty">No favorites yet — add teams below</span>';
+  const grouped={};
+  for(const t of allTeams){if(!grouped[t.sport])grouped[t.sport]={label:t.sportLabel,color:t.color,teams:[]};grouped[t.sport].teams.push(t);}
+  let todayHtml='';
+  if(!Object.keys(grouped).length) todayHtml='<p class="no-teams-note">Load games first — tap ↻ Refresh then reopen Settings.</p>';
+  else for(const[,g] of Object.entries(grouped)){
+    todayHtml+=`<div class="teams-sport-group"><div class="teams-group-label"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${g.color}"></span>${g.label}</div><div class="teams-grid">`;
+    todayHtml+=g.teams.map(t=>{const f=favoriteTeams.has(t.name);const lg=t.logo?`<img src="${t.logo}" onerror="this.style.display='none'">`:'';return`<span class="team-chip ${f?'active':''}" onclick="toggleFavoriteTeam('${t.name.replace(/'/g,"\\'")}',this)">${lg}${f?'⭐ ':''}${t.name}</span>`;}).join('');
+    todayHtml+='</div></div>';
+  }
+  pane.innerHTML=`
+    <div><div class="drawer-section-title">⭐ YOUR FAVORITES <span style="font-size:.68rem;color:var(--muted);font-weight:400;text-transform:none">${favoriteTeams.size} team${favoriteTeams.size!==1?'s':''}</span></div><div class="tag-list" id="fav-current-list">${curHtml}</div></div>
+    <div><div class="drawer-section-title">TEAMS PLAYING TODAY</div><div id="todays-teams-list">${todayHtml}</div></div>
+    <div><div class="drawer-section-title">ADD MANUALLY</div><p style="font-size:.78rem;color:var(--muted);margin-bottom:10px">For teams not playing today</p><div class="custom-input-row"><input type="text" id="manual-team-input" placeholder="e.g. Green Bay Packers…"/><button onclick="addManualFavorite()">Add</button></div></div>`;
+  setTimeout(()=>{const i=document.getElementById('manual-team-input');if(i)i.addEventListener('keydown',e=>{if(e.key==='Enter')addManualFavorite();});},0);
+}
+function toggleFavoriteTeam(name,el){
+  if(favoriteTeams.has(name)){favoriteTeams.delete(name);el.classList.remove('active');el.innerHTML=el.innerHTML.replace('⭐ ','');}
+  else{favoriteTeams.add(name);el.classList.add('active');el.innerHTML=el.innerHTML.replace(name,`⭐ ${name}`);}
+  saveSettings();refreshFavList();updateFavesChip();renderAll();
+}
+function removeFavorite(name){
+  favoriteTeams.delete(name);
+  document.querySelectorAll('.team-chip').forEach(c=>{if(c.textContent.includes(name)){c.classList.remove('active');c.innerHTML=c.innerHTML.replace('⭐ ','');}});
+  saveSettings();refreshFavList();updateFavesChip();renderAll();
+}
+function addManualFavorite(){
+  const i=document.getElementById('manual-team-input'),v=i.value.trim();
+  if(!v||favoriteTeams.has(v)){i.value='';return;}
+  favoriteTeams.add(v);i.value='';saveSettings();refreshFavList();updateFavesChip();renderAll();
+}
+function refreshFavList(){
+  const l=document.getElementById('fav-current-list');if(!l)return;
+  if(!favoriteTeams.size){l.innerHTML='<span class="tag-list-empty">No favorites yet</span>';return;}
+  l.innerHTML=[...favoriteTeams].map(name=>{
+    const t=allTeams.find(t=>t.name===name);
+    const lg=t?.logo?`<img src="${t.logo}" style="width:16px;height:16px;object-fit:contain;border-radius:2px;vertical-align:middle" onerror="this.style.display='none'"> `:'';
+    return`<span class="removable-tag fav-tag">${lg}${name}<button onclick="removeFavorite('${name.replace(/'/g,"\\'")}')">✕</button></span>`;
+  }).join('');
+  const ce=document.querySelector('#tab-favorites .drawer-section-title span');
+  if(ce)ce.textContent=`${favoriteTeams.size} team${favoriteTeams.size!==1?'s':''}`;
+}
+function updateFavesChip(){
+  const c=document.getElementById('faves-chip');if(!c)return;
+  c.innerHTML=`⭐ Faves${favoriteTeams.size?` <span style="opacity:.7">(${favoriteTeams.size})</span>`:''}`;
+}
+
+// ── Services Tab ──
+function renderServicesTab(){
+  const pane=document.getElementById('tab-services');
+  const cats={};for(const s of KNOWN_SERVICES){if(!cats[s.category])cats[s.category]=[];cats[s.category].push(s.name);}
+  let html='';
+  for(const[cat,names] of Object.entries(cats)){
+    html+=`<div class="service-category-label">${cat}</div><div class="services-grid">`;
+    for(const name of names){const on=userServices.has(name);html+=`<span class="service-chip ${on?'active':''}" onclick="toggleService('${name.replace(/'/g,"\\'")}',this)">${on?'✓':'+'} ${name}</span>`;}
+    html+='</div>';
+  }
+  const clHtml=customServices.length?customServices.map(s=>`<span class="removable-tag service-tag">${s}<button onclick="removeCustomService('${s.replace(/'/g,"\\'")}')">✕</button></span>`).join(''):'<span class="tag-list-empty">None added yet</span>';
+  html+=`<div class="service-category-label" style="margin-top:16px">Custom</div><div class="tag-list" id="custom-services-list">${clHtml}</div><div class="custom-input-row"><input type="text" id="custom-service-input" placeholder="e.g. Fubo, MSG Network…"/><button onclick="addCustomService()">Add</button></div>`;
+  pane.innerHTML=html;
+  setTimeout(()=>{const i=document.getElementById('custom-service-input');if(i)i.addEventListener('keydown',e=>{if(e.key==='Enter')addCustomService();});},0);
+}
+function toggleService(name,el){
+  if(userServices.has(name)){userServices.delete(name);el.classList.remove('active');el.innerHTML=`+ ${name}`;}
+  else{userServices.add(name);el.classList.add('active');el.innerHTML=`✓ ${name}`;}
+  saveSettings();renderAll();
+}
+function addCustomService(){
+  const i=document.getElementById('custom-service-input'),v=i.value.trim();
+  if(!v||customServices.includes(v)){i.value='';return;}
+  customServices.push(v);i.value='';saveSettings();renderAll();
+  const l=document.getElementById('custom-services-list');
+  if(l)l.innerHTML=customServices.map(s=>`<span class="removable-tag service-tag">${s}<button onclick="removeCustomService('${s.replace(/'/g,"\\'")}')">✕</button></span>`).join('');
+}
+function removeCustomService(name){
+  customServices=customServices.filter(s=>s!==name);saveSettings();renderAll();
+  const l=document.getElementById('custom-services-list');
+  if(l)l.innerHTML=customServices.length?customServices.map(s=>`<span class="removable-tag service-tag">${s}<button onclick="removeCustomService('${s.replace(/'/g,"\\'")}')">✕</button></span>`).join(''):'<span class="tag-list-empty">None added yet</span>';
+}
+
+// ── Sports Tab ──
+function renderSportsTab(){
+  const pane=document.getElementById('tab-sports');
+  let html='<div class="sports-settings-list">';
+  for(const[key,sport] of Object.entries(SPORTS_REGISTRY)){
+    const on=enabledSports.has(key);
+    html+=`<div class="sport-settings-row"><div class="sport-settings-info"><span class="sport-settings-emoji">${sport.emoji}</span><div class="sport-settings-dot" style="background:${sport.color}"></div><span class="sport-settings-name">${sport.label}</span></div><label class="toggle-sm"><input type="checkbox" ${on?'checked':''} onchange="toggleSportSetting('${key}',this.checked)"/><span class="toggle-sm-track"></span></label></div>`;
+  }
+  html+='</div>';pane.innerHTML=html;
+}
+function toggleSportSetting(key,on){
+  if(on){enabledSports.add(key);activeFilters.add(key);}
+  else{enabledSports.delete(key);activeFilters.delete(key);}
+  saveSettings();renderFilterBar();renderAll();
+}
+
+// ── Reset ──
+function resetToDefaults(){
+  if(!confirm('Reset all settings to defaults? Favorites will be cleared.')) return;
+  userServices=new Set(DEFAULT_SERVICES);customServices=[];
+  enabledSports=new Set(DEFAULT_SPORTS);activeFilters=new Set(DEFAULT_SPORTS);
+  favoriteTeams=new Set();favoritesOnly=false;
+  saveSettings();renderFilterBar();renderFavoritesTab();renderServicesTab();renderSportsTab();renderAll();
+}
+
+// ══════════════════════════════════════════════════════════
+//  WIRING
+// ══════════════════════════════════════════════════════════
+document.getElementById('settings-btn').addEventListener('click',()=>openSettings('favorites'));
+document.getElementById('settings-overlay').addEventListener('click',closeSettings);
+document.getElementById('drawer-close').addEventListener('click',closeSettings);
+document.getElementById('btn-done-settings').addEventListener('click',closeSettings);
+document.getElementById('btn-reset-settings').addEventListener('click',resetToDefaults);
+
+document.getElementById('global-scores-toggle').addEventListener('change',e=>{
+  globalScoresOn=e.target.checked;
+  document.getElementById('global-scores-label').textContent=globalScoresOn?'Scores On':'Scores Off';
+  if(!globalScoresOn)Object.keys(scoreVisibility).forEach(id=>{scoreVisibility[id]=false;});
+  renderAll();
+});
+document.getElementById('my-services-filter').addEventListener('change',e=>{myServicesOnly=e.target.checked;renderAll();});
+document.getElementById('refresh-btn').addEventListener('click',init);
+setInterval(async()=>{await fetchAll();renderAll();},60_000);
+
+// ══════════════════════════════════════════════════════════
+//  BOOT
+// ══════════════════════════════════════════════════════════
+async function init(){
+  document.getElementById('main-content').innerHTML='<div class="loading-grid">'+Array(6).fill('<div class="skeleton"></div>').join('')+'</div>';
+  await fetchAll();renderAll();updateFavesChip();
+}
+
+loadSettings();
+setupPWA();
+registerServiceWorker();
+maybeShowInstallHint();
+
+document.getElementById('today-date').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+renderFilterBar();
+init();
+</script>
+</body>
+</html>

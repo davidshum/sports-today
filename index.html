@@ -647,6 +647,7 @@ const SPORTS_REGISTRY = {
   seriea:    {label:'Serie A',                 color:'#37474f',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard'},
   bundesliga:{label:'Bundesliga',              color:'#d32f2f',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard'},
   ligue1:    {label:'Ligue 1',                 color:'#1565c0',emoji:'⚽',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard'},
+  worldcup:  {label:'FIFA World Cup',          color:'#c8a900',emoji:'🏆',url:'https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/scoreboard'},
   f1:        {label:'Formula 1',               color:'#b71c1c',emoji:'🏎',url:'https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard'},
   tennis:    {label:'Tennis',                  color:'#558b2f',emoji:'🎾',url:'https://site.api.espn.com/apis/site/v2/sports/tennis/scoreboard'},
   golf:      {label:'Golf',                    color:'#2e7d32',emoji:'⛳',url:'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard'},
@@ -763,9 +764,7 @@ function setupPWA() {
       display: 'standalone', orientation: 'any',
       background_color: '#0f1117', theme_color: '#0f1117',
       icons: [
-        { src: iconSrc, sizes: '192x192',  type: 'image/png', purpose: 'any maskable' },
-        { src: iconSrc, sizes: '512x512',  type: 'image/png', purpose: 'any maskable' },
-        { src: iconSrc, sizes: '1024x1024',type: 'image/png', purpose: 'any maskable' },
+        { src: iconSrc, sizes: 'any', type: 'image/png', purpose: 'any maskable' },
       ]
     };
     const blob  = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
@@ -900,7 +899,14 @@ function getCompetitors(ev) {
 }
 function getStartTime(ev) {
   if(!ev.date) return '';
-  return new Date(ev.date).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+  const d = new Date(ev.date);
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  const time = d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+  if(isToday) return time;
+  // Not today — show short date prefix (e.g. "Sat Jun 7 · 8:00 PM EDT")
+  const dateStr = d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+  return `${dateStr} · ${time}`;
 }
 
 // ══════════════════════════════════════════════════════════
@@ -968,7 +974,9 @@ function renderGameCard(ev) {
   const scoreShown=globalScoresOn?true:scoreVisibility[eventId];
   const comps=getCompetitors(ev);
   const hasFav=comps.some(c=>favoriteTeams.has(c.name));
-  const badge=isLive?`<span class="game-status status-live">● Live</span>`:isPost?`<span class="game-status status-post">Final</span>`:`<span class="game-status status-pre">${getStartTime(ev)}</span>`;
+  const isTodayGame = ev.date ? new Date(ev.date).toDateString() === new Date().toDateString() : true;
+  const finalLabel  = isTodayGame ? 'Final' : 'Final · ' + new Date(ev.date).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+  const badge=isLive?`<span class="game-status status-live">● Live</span>`:isPost?`<span class="game-status status-post">${finalLabel}</span>`:`<span class="game-status status-pre">${getStartTime(ev)}</span>`;
   const toggle=(isLive||isPost)?`<label class="score-toggle-wrap" onclick="event.stopPropagation()"><span class="score-toggle"><input type="checkbox" ${scoreShown?'checked':''} onchange="toggleScore('${eventId}',this.checked)"/><span class="score-toggle-track"></span></span>${scoreShown?'Score On':'Score Off'}</label>`:'';
   const notOn=!myServicesOnly&&nets.length&&!hasAnyOwnedNetwork(nets)?'<div class="unavailable-overlay">Not on your services</div>':'';
   let teams='';
